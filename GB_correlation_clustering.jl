@@ -1,18 +1,21 @@
 using SuiteSparseGraphBLAS
+using SuiteSparseGraphBLAS: pair
+using MatrixMarket
 
-function GreedyMIS(A)
+#implimentation of the MIS in the LAGraph repository
+function MIS(A)
 
     #get outdegree of graph
     n = size(A, 1)
-    x = GBArray{UInt64}(n; fill = 0)
-    degree_vector = *(x, A, (pair, +))
+    x = GBVector{Int64}(n; fill = 0)
+    degree_vector = *(x, A, (+, pair))
     
 
     nonsingletons = filter(degree_vector->!isnan(degree_vector), degree_vector)
 
     candidates = GBVector{Bool}(n; fill=true)
     if nonsingletons != n
-        assign!(candidates, degree_vector, true, I=:, n, Descriptor(structural_mask=true))
+        assign!(candidates, degree_vector, true, I=:, n, desc=Descriptor(structural_mask=true))
     end
 
     val = rand()
@@ -31,16 +34,16 @@ function GreedyMIS(A)
         ncand = filter(candidates->!isnan(candidates), candidates)
         if ncand < n1
             neighbor_max = *(score, A, (max, first), mask=candidates,
-                             Descriptor(structural_mask=true, replace_output=true))
+                             desc=Descriptor(structural_mask=true, replace_output=true))
         else
             neighbor_max = *(A, score, (max, first), mask=candidates,
-                             Descriptor(structural_mask=true, replace_output=true))
+                             desc=Descriptor(structural_mask=true, replace_output=true))
         end
 
         new_members = eadd(score, neighbor_max, >)
         new_members = select(EQ, new_members, true)
-        assign!(iset, 1, I=:, mask=new_members, Descriptor(structural_mask=true))
-        assign!(candidates, 0, I=:, mask=new_members, Descriptor(structural_mask=true))
+        assign!(iset, 1, I=:, mask=new_members, desc=Descriptor(structural_mask=true))
+        assign!(candidates, 0, I=:, mask=new_members, desc=Descriptor(structural_mask=true))
         candidates = select(EQ, candidates, 0)
 
         ncand = filter(candidates->!isnan(candidates), candidates)
@@ -51,15 +54,15 @@ function GreedyMIS(A)
         n_new_members = filter(new_members->!isnan(new_members), new_members)
         if n_new_members < n2
             new_members = *(new_members, A, (ANY, one), mask=candidates,
-                            Descriptor(structural_mask=true, replace_output=true))
+                            desc=Descriptor(structural_mask=true, replace_output=true))
         else
             new_members = *(A, new_members, (ANY, one), mask=candidates,
-                            Descriptor(structural_mask=true, replace_output=true))
+                            desc=Descriptor(structural_mask=true, replace_output=true))
         end
 
-        assign!(candidates, 0, I=:, mask=new_members, Descriptor(structural_mask=true))
+        assign!(candidates, 0, I=:, mask=new_members, desc=Descriptor(structural_mask=true))
         candidates = select(EQ, candidates, 0)
-        assign!(seed, seed, I=:, mask=candidates, Descriptor(structural_mask=true))
+        assign!(seed, seed, I=:, mask=candidates, desc=Descriptor(structural_mask=true))
 
         last_ncand = ncand
         val = rand()
@@ -70,12 +73,12 @@ function GreedyMIS(A)
         
 end
 
-function CC_BinaryOp(cluster_label, pivot, pivot_i, pivot_j, neighbor, neighbor_i, neighbor_j, w_plus)
+function CC_BinaryOp(pivot, neighbor)
 
-    if weight == w_plus #say w_plus is is the + weight
-        cluster_label = pivot_i #we can take this node into our cluster
+    if neighbor >= 0 #say w_plus is greater than zero for this purpose
+        return pivot #we can take this node into our cluster
     else
-        cluster_label = INFINITY
+        return typemax(Int32) #identity for the min
     end
     
 end
@@ -91,10 +94,26 @@ function correlation_clustering(A)
     # output vector is CC(i) = j, use this as a mask for any iterations after it
     # remove the pivot vertices from v
 
-    pivots = GreedyMIS(A)
-    assign!(clusters, )
-
-    clusters = *(pivots, A, (CC_BinaryOp, min), mask=pivots, Descriptor(structural_mask=true, complimented_mask=true)) #mxv to get neighboring nodes for all pivots
+    #op = BinaryOp(CC_BinaryOp)
+    n = size(A, 1)
+    clusters = GBVector{Int64}(n)
     
+    pivots = MIS(A)
+    assign!(clusters, pivots, I=:, accum=secondi)
+
+    clusters = *(pivots, A, (CC_BinaryOp, min), mask=pivots, desc=Descriptor(structural_mask=true, complimented_mask=true)) #mxv to get neighboring nodes for all pivots
+
+    return clusters #clusters(i) = cluster/pivot id
     
 end
+
+function GB_correlation_clustering()
+
+    A = MatrixMarket.mmread("./data/bcsstk01.mtx")
+    clusters = correlation_clustering(A)
+    print(clusters)
+    
+end
+
+GB_correlation_clustering()
+
